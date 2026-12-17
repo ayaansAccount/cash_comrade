@@ -32,7 +32,7 @@ import {
 } from "recharts";
 
 import "./App.css";
-import "./Scanner.css";
+import "./scanner.css";
 
 const API = "http://127.0.0.1:8000";
 
