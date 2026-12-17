@@ -14,7 +14,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 
-const API = "https://cash-comrade.onrender.com";
+const API = "https://cash-comrade-1.onrender.com";
 
 type Category = {
   id: number;

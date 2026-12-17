@@ -34,7 +34,7 @@ import {
 import "./App.css";
 import "./scanner.css";
 
-const API = "https://cash-comrade.onrender.com";
+const API = "https://cash-comrade-1.onrender.com";
 
 type AnalyticsData = {
   receipt_count: number;
