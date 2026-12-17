@@ -1,19 +1,12 @@
 
-from paddleocr import PaddleOCR
 from pathlib import Path
 
-# Initialize OCR engine
-ocr_engine = PaddleOCR(
-    lang="en",
-    use_doc_orientation_classify=False,
-    use_doc_unwarping=False,
-    use_textline_orientation=False,
-    enable_mkldnn=False
-)
+import pytesseract
+from PIL import Image, ImageOps, ImageEnhance
 
 
 def extract_text(file_path: str):
-    """Extract text from a receipt image."""
+    """Extract text from a receipt image using Tesseract OCR."""
 
     path = Path(file_path)
 
@@ -22,26 +15,25 @@ def extract_text(file_path: str):
             f"File not found: {file_path}"
         )
 
-    result = ocr_engine.predict(str(path))
+    with Image.open(path) as image:
+        # Correct image orientation
+        image = ImageOps.exif_transpose(image)
+
+        # Improve readability for receipt text
+        image = ImageOps.grayscale(image)
+        image = ImageEnhance.Contrast(image).enhance(2)
+
+        # Extract English text
+        extracted_text = pytesseract.image_to_string(
+            image,
+            lang="eng",
+            config="--oem 1 --psm 6"
+        )
+
     print("OCR prediction completed.")
-    extracted_lines = []
 
-    for page in result:
-        data = page.json
+    extracted_text = extracted_text.strip()
 
-        if callable(data):
-            data = data()
+    print(f"OCR extracted {len(extracted_text.splitlines())} lines.")
 
-        if isinstance(data, dict):
-            page_data = data.get("res", data)
-            texts = page_data.get("rec_texts", [])
-
-            extracted_lines.extend(
-                text.strip()
-                for text in texts
-                if text and text.strip()
-            )
-
-    print(f"OCR extracted {len(extracted_lines)} lines.")
-
-    return "\n".join(extracted_lines)
+    return extracted_text
