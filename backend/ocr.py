@@ -37,19 +37,6 @@ def extract_text(file_path: str):
     print(f"OCR extracted {len(extracted_text.splitlines())} lines.")
 
     return extracted_text
-+
-
-
-
-
-
-
-
-
-
-+
-
-
 
 
 
