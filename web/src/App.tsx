@@ -967,49 +967,69 @@ function App() {
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
   const [analyticsError, setAnalyticsError] = useState("");
 
-  useEffect(() => {
-    let isMounted = true;
+  
 
-    async function loadDashboard() {
-      try {
-        const [healthResponse, analyticsResponse] = await Promise.all([
-          fetch(`${API}/api/health`),
-          fetch(`${API}/api/analytics`),
-        ]);
+useEffect(() => {
+  let isMounted = true;
 
-        if (!healthResponse.ok) throw new Error("Backend unavailable");
+  async function checkBackend() {
+    try {
+      const response = await fetch(`${API}/api/health`);
 
-        const healthData = await healthResponse.json();
-        if (isMounted) {
-          setBackendStatus(
-            healthData.status === "healthy" ? "Connected" : "Offline"
-          );
-        }
+      if (!response.ok) {
+        throw new Error("Backend unavailable");
+      }
 
-        if (!analyticsResponse.ok) {
-          throw new Error("Could not load dashboard analytics.");
-        }
+      const healthData = await response.json();
 
-        const analyticsData = await analyticsResponse.json();
-        if (isMounted) {
-          setAnalytics(analyticsData);
-          setAnalyticsError("");
-        }
-      } catch (error) {
-        if (isMounted) {
-          setBackendStatus("Offline");
-          setAnalyticsError(
-            error instanceof Error ? error.message : "Something went wrong."
-          );
-        }
-      } finally {
-        if (isMounted) setAnalyticsLoading(false);
+      if (isMounted) {
+        setBackendStatus(
+          healthData.status === "healthy" ? "Connected" : "Offline"
+        );
+      }
+    } catch {
+      if (isMounted) {
+        setBackendStatus("Offline");
       }
     }
+  }
 
-    loadDashboard();
-    return () => { isMounted = false; };
-  }, []);
+  async function loadDashboard() {
+    try {
+      const response = await fetch(`${API}/api/analytics`);
+
+      if (!response.ok) {
+        throw new Error("Could not load dashboard analytics.");
+      }
+
+      const analyticsData = await response.json();
+
+      if (isMounted) {
+        setAnalytics(analyticsData);
+        setAnalyticsError("");
+      }
+    } catch (error) {
+      if (isMounted) {
+        setAnalyticsError(
+          error instanceof Error ? error.message : "Something went wrong."
+        );
+      }
+    } finally {
+      if (isMounted) {
+        setAnalyticsLoading(false);
+      }
+    }
+  }
+
+  checkBackend();
+  loadDashboard();
+
+  return () => {
+    isMounted = false;
+  };
+}, []);
+
+
 
   const primaryCurrency =
     analytics?.totals_by_currency?.[0]?.currency || "USD";
