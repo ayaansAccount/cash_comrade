@@ -12,6 +12,7 @@ import {
   Loader2,
   Eye,
   ChevronDown,
+  Trash2,
 } from "lucide-react";
 
 const API = "https://cash-comrade-1.onrender.com";
@@ -20,6 +21,13 @@ type Category = {
   id: number;
   name: string;
   description: string;
+};
+
+type ReceiptItemData = {
+  description: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
 };
 
 type ReceiptData = {
@@ -42,12 +50,8 @@ function money(value: number) {
   return `$${Number(value || 0).toFixed(2)}`;
 }
 
-
 function parseReceipt(text: string): ReceiptData {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
   const merchant =
     lines.find((line) => /^[A-Za-z]/.test(line) && line.length > 2) ||
@@ -61,13 +65,9 @@ function parseReceipt(text: string): ReceiptData {
 
   if (dateMatch) {
     const parts = dateMatch[1].split(/[/-]/);
-    const year =
-      parts[2].length === 2 ? `20${parts[2]}` : parts[2];
+    const year = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
 
-    date = `${parts[0].padStart(2, "0")}/${parts[1].padStart(
-      2,
-      "0"
-    )}/${year}`;
+    date = `${parts[0].padStart(2, "0")}/${parts[1].padStart(2, "0")}/${year}`;
   }
 
   const findAmount = (pattern: RegExp) => {
@@ -87,13 +87,43 @@ function parseReceipt(text: string): ReceiptData {
     /^\s*(?:grand\s+total|total\s+due|total)\s*:?\s*\$?\s*([\d,]+\.\d{2})/im
   );
 
-  return {
-    merchant,
-    date,
-    subtotal,
-    tax,
-    total,
-  };
+  return { merchant, date, subtotal, tax, total };
+}
+
+function parseReceiptItems(text: string): ReceiptItemData[] {
+  const lines = text.split(/\r?\n/);
+  const items: ReceiptItemData[] = [];
+
+  const itemPattern =
+    /^\s*(\d+(?:\.\d+)?)\s+(.+?)\s+\$?\s*([\d,]+\.\d{2})\s*$/;
+
+  for (const line of lines) {
+    if (
+      /^\s*(subtotal|sub-total|state tax|sales tax|tax|grand total|total)\b/i.test(
+        line
+      )
+    ) {
+      break;
+    }
+
+    const match = line.match(itemPattern);
+    if (!match) continue;
+
+    const quantity = Number(match[1]);
+    const description = match[2].trim();
+    const lineTotal = Number(match[3].replace(/,/g, ""));
+
+    if (!description || quantity <= 0) continue;
+
+    items.push({
+      description,
+      quantity,
+      unit_price: Number((lineTotal / quantity).toFixed(2)),
+      line_total: lineTotal,
+    });
+  }
+
+  return items;
 }
 
 export default function Scanner() {
@@ -118,6 +148,7 @@ export default function Scanner() {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryId, setCategoryId] = useState("");
+  const [items, setItems] = useState<ReceiptItemData[]>([]);
 
   const [savedId, setSavedId] = useState<number | null>(null);
   const [showRawText, setShowRawText] = useState(false);
@@ -137,17 +168,13 @@ export default function Scanner() {
   useEffect(() => {
     fetch(`${API}/api/categories`)
       .then((response) => {
-        if (!response.ok) {
-          throw new Error("Could not load categories.");
-        }
+        if (!response.ok) throw new Error("Could not load categories.");
         return response.json();
       })
       .then((data) => setCategories(data))
       .catch((err) => {
         setError(
-          err instanceof Error
-            ? err.message
-            : "Could not load categories."
+          err instanceof Error ? err.message : "Could not load categories."
         );
       });
   }, []);
@@ -160,6 +187,28 @@ export default function Scanner() {
       ...previous,
       [field]: value,
     }));
+  };
+
+  const updateItem = (
+    index: number,
+    field: keyof ReceiptItemData,
+    value: string | number
+  ) => {
+    setItems((previous) =>
+      previous.map((item, i) => {
+        if (i !== index) return item;
+
+        const updated = { ...item, [field]: value };
+
+        if (field === "quantity" || field === "unit_price") {
+          updated.line_total = Number(
+            (Number(updated.quantity) * Number(updated.unit_price)).toFixed(2)
+          );
+        }
+
+        return updated;
+      })
+    );
   };
 
   const uploadFile = async (file?: File) => {
@@ -184,6 +233,7 @@ export default function Scanner() {
     setRawText("");
     setFilename(file.name);
     setReceipt(emptyReceipt);
+    setItems([]);
     setCategoryId("");
     setShowRawText(false);
 
@@ -206,9 +256,10 @@ export default function Scanner() {
 
       setRawText(extracted);
       setReceipt(parseReceipt(extracted));
+      setItems(parseReceiptItems(extracted));
 
       setSuccess(
-        "Receipt text extracted. Review the details and select a category."
+        "Receipt scanned successfully. Review the details and items."
       );
     } catch (err) {
       setError(
@@ -257,7 +308,13 @@ export default function Scanner() {
         currency: "USD",
         extracted_text: rawText,
         category_id: Number(categoryId),
-        items: [],
+        items: items.map((item) => ({
+          description: item.description,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          line_total: item.line_total,
+          category_id: null,
+        })),
       };
 
       const response = await fetch(`${API}/api/receipts`, {
@@ -274,22 +331,21 @@ export default function Scanner() {
         throw new Error(data.detail || "Could not save receipt.");
       }
 
-     setSavedId(data.receipt_id);
+      setSavedId(data.receipt_id);
 
-// Notify the main app that a receipt was successfully saved.
-window.dispatchEvent(
-  new CustomEvent("cash-comrade-notification", {
-    detail: {
-      title: "Receipt saved successfully",
-      message: `${receipt.merchant} was saved. Total: ${money(receipt.total)}`,
-      type: "success",
-    },
-  })
-);
+      window.dispatchEvent(
+        new CustomEvent("cash-comrade-notification", {
+          detail: {
+            title: "Receipt saved successfully",
+            message: `${receipt.merchant} was saved. Total: ${money(receipt.total)}`,
+            type: "success",
+          },
+        })
+      );
 
-setSuccess(
-  `Receipt saved successfully! Receipt ID: ${data.receipt_id}`
-);
+      setSuccess(
+        `Receipt saved successfully! ${data.items_saved ?? items.length} items saved. Receipt ID: ${data.receipt_id}`
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not save receipt."
@@ -304,9 +360,7 @@ setSuccess(
       <div className="scanner-container">
         <header className="scanner-header">
           <div>
-            <div className="scanner-eyebrow">
-              DOCUMENT INTELLIGENCE
-            </div>
+            <div className="scanner-eyebrow">DOCUMENT INTELLIGENCE</div>
             <h1>Smart Scanner</h1>
             <p>Turn your receipts into organised expense data.</p>
           </div>
@@ -320,14 +374,8 @@ setSuccess(
             }
             type="button"
           >
-            {theme === "light" ? (
-              <Moon size={18} />
-            ) : (
-              <Sun size={18} />
-            )}
-            <span>
-              {theme === "light" ? "Dark mode" : "Light mode"}
-            </span>
+            {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+            <span>{theme === "light" ? "Dark mode" : "Light mode"}</span>
           </button>
         </header>
 
@@ -464,7 +512,6 @@ setSuccess(
                   onChange={(event) => setCategoryId(event.target.value)}
                 >
                   <option value="">Select a category</option>
-
                   {categories.map((category) => (
                     <option key={category.id} value={category.id}>
                       {category.name}
@@ -475,7 +522,92 @@ setSuccess(
 
               <p className="scanner-footnote">
                 This category will apply to the complete receipt total.
-                You do not need to categorise individual items.
+              </p>
+            </section>
+
+            <section className="scanner-card">
+              <div className="section-heading">
+                <div className="heading-icon">
+                  <FileText size={21} />
+                </div>
+                <div>
+                  <h2>Purchased items</h2>
+                  <p>Review and edit the items detected on your receipt.</p>
+                </div>
+              </div>
+
+              {items.length === 0 ? (
+                <p className="scanner-footnote">
+                  No individual items were detected. You can still save the receipt.
+                </p>
+              ) : (
+                <div className="summary-list">
+                  {items.map((item, index) => (
+                    <div className="receipt-item-row" key={index}>
+                      <label className="scanner-field">
+                        <span>Item description</span>
+                        <input
+                          value={item.description}
+                          disabled={savedId !== null}
+                          onChange={(event) =>
+                            updateItem(index, "description", event.target.value)
+                          }
+                        />
+                      </label>
+
+                      <label className="scanner-field">
+                        <span>Qty</span>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={item.quantity}
+                          disabled={savedId !== null}
+                          onChange={(event) =>
+                            updateItem(index, "quantity", Number(event.target.value))
+                          }
+                        />
+                      </label>
+
+                      <label className="scanner-field">
+                        <span>Unit price ($)</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={item.unit_price}
+                          disabled={savedId !== null}
+                          onChange={(event) =>
+                            updateItem(index, "unit_price", Number(event.target.value))
+                          }
+                        />
+                      </label>
+
+                      <div className="scanner-field">
+                        <span>Line total</span>
+                        <strong>{money(item.line_total)}</strong>
+                      </div>
+
+                      {savedId === null && (
+                        <button
+                          type="button"
+                          className="remove-item-button"
+                          onClick={() =>
+                            setItems((previous) =>
+                              previous.filter((_, i) => i !== index)
+                            )
+                          }
+                          aria-label="Remove item"
+                        >
+                          <Trash2 size={17} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="scanner-footnote">
+                {items.length} item(s) detected.
               </p>
             </section>
 
@@ -567,9 +699,7 @@ setSuccess(
             <section className="scanner-card raw-text-card">
               <button
                 className="raw-text-toggle"
-                onClick={() =>
-                  setShowRawText((previous) => !previous)
-                }
+                onClick={() => setShowRawText((previous) => !previous)}
                 type="button"
               >
                 <Eye size={18} />
