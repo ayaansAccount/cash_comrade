@@ -42,6 +42,7 @@ function money(value: number) {
   return `$${Number(value || 0).toFixed(2)}`;
 }
 
+
 function parseReceipt(text: string): ReceiptData {
   const lines = text
     .split(/\r?\n/)
@@ -49,7 +50,7 @@ function parseReceipt(text: string): ReceiptData {
     .filter(Boolean);
 
   const merchant =
-    lines.find((line) => /[A-Za-z]/.test(line) && line.length > 2) ||
+    lines.find((line) => /^[A-Za-z]/.test(line) && line.length > 2) ||
     "Unknown Merchant";
 
   const dateMatch = text.match(
@@ -75,15 +76,15 @@ function parseReceipt(text: string): ReceiptData {
   };
 
   const subtotal = findAmount(
-    /\b(?:sub-total|subtotal)\s*:?\s*(?:\r?\n\s*)?\$?\s*([\d,]+\.\d{2})/i
+    /^\s*(?:sub[\s-]?total)\s*:?\s*\$?\s*([\d,]+\.\d{2})/im
   );
 
   const tax = findAmount(
-    /\b(?:sales\s+tax|tax(?:\s*\([^)]*\))?)\s*:?\s*(?:\r?\n\s*)?\$?\s*([\d,]+\.\d{2})/i
+    /^\s*(?:(?:state|sales)\s+)?tax(?:\s*\([^)]*\))?\s*:?\s*\$?\s*([\d,]+\.\d{2})/im
   );
 
   const total = findAmount(
-    /\b(?:grand\s+total|total\s+due|total)\s*:?\s*(?:\r?\n\s*)?\$?\s*([\d,]+\.\d{2})/i
+    /^\s*(?:grand\s+total|total\s+due|total)\s*:?\s*\$?\s*([\d,]+\.\d{2})/im
   );
 
   return {
