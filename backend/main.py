@@ -25,6 +25,7 @@ app.add_middleware(
     "http://127.0.0.1:65042",
     "http://localhost:65043",
 "http://127.0.0.1:65043",
+"https://cash-comrade.vercel.app"
     ],
     allow_credentials=True,
     allow_methods=["*"],
